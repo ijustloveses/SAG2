@@ -437,6 +437,35 @@ def test_sentence_boundaries_preserve_english_initials_and_split_chinese():
     ]
 
 
+@pytest.mark.parametrize(
+    "text",
+    ["Hello World", "half-ounce A.H.G. Wilson_2", "Café déjà vu 42", "naïve façade"],
+)
+def test_diversity_tokens_keep_non_han_text_unchanged(text):
+    import re
+
+    assert sag2.diversity_tokens(text) == re.findall(r"[^\W_]+", text.casefold())
+
+
+def test_diversity_tokens_split_han_runs_into_bigrams():
+    assert sag2.diversity_tokens("疫情防控措施") == ["疫情", "情防", "防控", "控措", "措施"]
+    assert sag2.diversity_tokens("疫") == ["疫"]
+    assert sag2.diversity_tokens("COVID19疫情，防控") == ["covid19", "疫情", "防控"]
+
+
+def test_rank_dpp_separates_similar_chinese_passages():
+    texts = ["台风登陆福建沿海地区", "台风登陆福建沿海地带", "成都大运会开幕式举行"]
+    idf = {
+        term: 1.0 for text in texts for term in sag2.diversity_tokens(text)
+    }
+    candidates = [
+        {"id": i, "content": text, "jev_score": score}
+        for i, (text, score) in enumerate(zip(texts, [0.9, 0.85, 0.8]))
+    ]
+    order = [c["id"] for c in sag2.rank_dpp(candidates, idf)]
+    assert order == [0, 2, 1]
+
+
 def test_sentence_context_preserves_sag2_addition_order(tmp_path):
     content = "alpha beta gamma redword. gamma beta alpha blueword."
     index = sag2.CorpusIndex(

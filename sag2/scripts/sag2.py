@@ -31,7 +31,7 @@ from pyuca import Collator
 from sag2_rank import load_rank_extension
 from chunking import DEFAULT_CHUNK_CHARS, CHUNK_POLICY, chunk_document, source_content, utf16_length
 
-INDEX_SCHEMA = 5
+INDEX_SCHEMA = 6
 QUERY_WORKERS = 8
 QUERY_CACHE_ENTRIES = 256
 EXPANSION_METHOD = "query_sentence_tfidf_capitalized_names_jev_weight"
@@ -59,6 +59,8 @@ HAS_SEPARATOR = re.compile(r"[._-]")
 SEPARATORS = re.compile(r"[._-]")
 HAS_LATIN = re.compile(r"[a-z]")
 HAS_CONTENT = regex.compile(r"[\p{L}\p{N}]")
+HAS_HAN = regex.compile(r"\p{Han}")
+HAN_RUNS = regex.compile(r"\p{Han}+|[^\p{Han}]+")
 
 
 
@@ -120,7 +122,21 @@ def fold_latin_accents(text):
 
 
 def diversity_tokens(text):
-    return re.findall(r"[^\W_]+", text.casefold())
+    # Han text has no spaces, so a clause would otherwise be one token. Split Han runs into
+    # character bigrams; tokens without Han are returned unchanged.
+    tokens = []
+    for token in re.findall(r"[^\W_]+", text.casefold()):
+        if not HAS_HAN.search(token):
+            tokens.append(token)
+            continue
+        for part in HAN_RUNS.findall(token):
+            if not HAS_HAN.match(part):
+                tokens.append(part)
+            elif len(part) == 1:
+                tokens.append(part)
+            else:
+                tokens.extend(part[i : i + 2] for i in range(len(part) - 1))
+    return tokens
 
 
 def rank_dpp(candidates, idf):
