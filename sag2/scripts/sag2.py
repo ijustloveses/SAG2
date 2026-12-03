@@ -24,6 +24,7 @@ from typing import Any
 
 import aiohttp
 import jieba
+import jieba.posseg
 import jieba.finalseg
 import regex
 import tiktoken
@@ -31,7 +32,7 @@ from pyuca import Collator
 from sag2_rank import load_rank_extension
 from chunking import DEFAULT_CHUNK_CHARS, CHUNK_POLICY, chunk_document, source_content, utf16_length
 
-INDEX_SCHEMA = 6
+INDEX_SCHEMA = 7
 QUERY_WORKERS = 8
 QUERY_CACHE_ENTRIES = 256
 EXPANSION_METHOD = "query_sentence_tfidf_capitalized_names_jev_weight"
@@ -39,6 +40,7 @@ RETRIEVAL_METHOD = "per_term_all_expansions_query_bm25_rank_interleave"
 FINAL_METHOD = "history_top10_scores_local_dpp"
 STOPWORDS = set(
     "的 了 是 在 和 与 或 哪 什么 哪个 哪些 如何 怎么 为什么 是否 这 那 一个 一种 请 我 你 他 它 吗 呢 吧 地 得 "
+    "由 谁 该 把 被 对 从 向 为 也 都 而 并 且 及 以 其 之 但 就 还 又 很 有 着 过 么 啊 呀 为何 哪里 何时 多少 几 "
     "the a an of in on at to for and or is are was were be by with from which what who how when "
     "where does do did that this it as".split()
 )
@@ -48,9 +50,13 @@ jieba.setLogLevel(logging.WARNING)
 jieba.finalseg.re_skip = re.compile(r"([a-zA-Z0-9]+(?:[._-][a-zA-Z0-9]+)*%?)")
 TOKENIZER = jieba.Tokenizer()
 COLLATOR = Collator()
-NAME_WORD = r"(?:\p{Lu}\.|\p{Lu}[\p{L}\p{M}]*(?:[-’']\p{Lu}[\p{L}\p{M}]*)*)"
+# Han characters are letters too, but they never belong to a Latin name phrase; without this,
+# "Zhang Guoqiang导演了Midnight Rain" would match as one name. V1 enables set subtraction.
+NAME_LETTER = r"[[\p{L}\p{M}]--\p{Han}]"
+NAME_EDGE = r"[[\p{L}\p{N}]--\p{Han}]"
+NAME_WORD = rf"(?:\p{{Lu}}\.|\p{{Lu}}{NAME_LETTER}*(?:[-’']\p{{Lu}}{NAME_LETTER}*)*)"
 NAMES = regex.compile(
-    rf"(?<![\p{{L}}\p{{N}}]){NAME_WORD}(?:[ \t]+{NAME_WORD})+(?![\p{{L}}\p{{N}}])"
+    rf"(?<!{NAME_EDGE}){NAME_WORD}(?:[ 	]+{NAME_WORD})+(?!{NAME_EDGE})", regex.V1
 )
 SENTENCES = regex.compile(r"(?<!\b[A-Z])[.!?]\s+|[。！？]+\s*|\n+")
 
@@ -89,6 +95,23 @@ def _cached_tokenize(text: str) -> tuple[str, ...]:
 
 def tokenize(text: str) -> list[str]:
     return list(_cached_tokenize(text))
+
+
+@lru_cache(maxsize=8192)
+def han_names(text: str) -> tuple[tuple[str, str], ...]:
+    """Person names jieba tags nr*; returns (index term, surface form) pairs.
+
+    Han names have no capitalization for NAMES to find. A name that tokenize keeps whole is
+    indexed as that single token; otherwise it is the phrase of the tokens it is split into.
+    """
+    if not HAS_HAN.search(text):
+        return ()
+    found = {}
+    for word, flag in jieba.posseg.cut(text, HMM=True):
+        if flag.startswith("nr") and len(word) >= 2 and HAS_HAN.search(word):
+            tokens = tokenize(word)
+            found.setdefault(word if word in tokens else " ".join(tokens), word)
+    return tuple(found.items())
 
 
 def quote_term(term: str) -> str:
@@ -604,6 +627,7 @@ class CorpusIndex:
             for text in SENTENCES.split(seed["content"]):
                 unknown.update(tokenize(text))
                 unknown.update(" ".join(tokenize(m[0])) for m in NAMES.finditer(text))
+                unknown.update(term for term, _ in han_names(text))
         unknown.difference_update(self.frequencies)
         if len(unknown) > 1:
             if self._query_pools is None:
@@ -635,6 +659,11 @@ class CorpusIndex:
                     ungrouped += text[end : match.start()] + " "
                     end = match.end()
                 words = tokenize(ungrouped + text[end:]) + sentence_names
+                for term, name in han_names(text):
+                    names.setdefault(term, name)
+                    if " " in term:
+                        # A split name is not a token on its own, so count the phrase explicitly.
+                        words.append(term)
                 sentences.append((text, words))
             counts = Counter(word for _, words in sentences for word in words)
             context_scores: dict[str, float] = {}
@@ -652,7 +681,16 @@ class CorpusIndex:
                 for word in words:
                     context_scores[word] = max(context_scores.get(word, 0), context)
             weight = 0.5 + 0.5 * (seed["jev_score"] / max_score if max_score > 0 else 0)
+            # tokenize also emits 2/3-char substrings of Han words (e.g. 国强 inside 张国强). When a
+            # longer Han term in this seed contains one with the same count, the shorter one only
+            # appears as part of it, so drop it rather than let it take a second expansion slot.
+            han_terms = [term for term in counts if HAS_HAN.search(term)]
             for term, tf in counts.items():
+                if HAS_HAN.search(term) and any(
+                    len(other) > len(term) and term in other and counts[other] == tf
+                    for other in han_terms
+                ):
+                    continue
                 frequency = self.frequency(term)
                 if all(word in original for word in tokenize(term)) or frequency == 0:
                     continue

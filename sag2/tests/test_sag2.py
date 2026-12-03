@@ -428,6 +428,50 @@ def test_chinese_sentences_do_not_share_expansion_context(tmp_path, punctuation)
         index.close()
 
 
+def test_chinese_expansion_drops_substrings_that_only_occur_inside_longer_terms(tmp_path):
+    content = "《夜雨》由张国强执导。张国强出生于湖北武汉。"
+    index = sag2.CorpusIndex(
+        tmp_path / "chinese-substring.sqlite", [{"title": "电影", "text": content}], "chinese"
+    )
+    try:
+        terms = {
+            term["term"]
+            for term in index.expansion_terms(
+                "夜雨 导演", [{"document_id": 1, "content": content, "jev_score": 1}], 100
+            )
+        }
+        assert "张国强" in terms
+        # 国强 only ever appears inside 张国强 with the same count, so it is dropped.
+        assert "国强" not in terms
+    finally:
+        index.close()
+
+
+def test_han_names_are_found_and_latin_names_stop_at_han_characters():
+    assert dict(sag2.han_names("《夜雨》由张国强执导。")) == {"张国强": "张国强"}
+    assert sag2.han_names("Midnight Rain was shot in Wuhan") == ()
+    text = "Zhang Guoqiang导演了Midnight Rain"
+    assert [m[0] for m in sag2.NAMES.finditer(text)] == ["Zhang Guoqiang", "Midnight Rain"]
+
+
+def test_chinese_person_names_are_expansion_name_phrases(tmp_path):
+    content = "《夜雨》由张国强执导。张国强出生于湖北武汉。"
+    index = sag2.CorpusIndex(
+        tmp_path / "chinese-name.sqlite", [{"title": "电影", "text": content}], "chinese"
+    )
+    try:
+        terms = {
+            term["term"]: term
+            for term in index.expansion_terms(
+                "夜雨 导演", [{"document_id": 1, "content": content, "jev_score": 1}], 100
+            )
+        }
+        assert terms["张国强"]["kind"] == "name_phrase"
+        assert terms["武汉"]["kind"] == "word"
+    finally:
+        index.close()
+
+
 def test_sentence_boundaries_preserve_english_initials_and_split_chinese():
     assert sag2.SENTENCES.split("台风登陆。救援开始！人员安全吗？仍在核查") == [
         "台风登陆", "救援开始", "人员安全吗", "仍在核查"

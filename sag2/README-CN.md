@@ -201,7 +201,7 @@ uv run python scripts/run_enterprise.py \
   --output-dir output/enterprise/evaluation --concurrency 20
 ```
 
-评测入口只读打开索引，输出 `progress.json`、`summary.json`、逐题 `qst_*.json` 和 `requests/`。再次运行相同命令会复用已保存结果；模型、数据或配置变化时使用新输出目录。旧schema 5索引不能直接传给当前schema 6的Enterprise读取器；保留旧索引并使用匹配的兼容实现，不能通过改版本标记完成转换。
+评测入口只读打开索引，输出 `progress.json`、`summary.json`、逐题 `qst_*.json` 和 `requests/`。再次运行相同命令会复用已保存结果；模型、数据或配置变化时使用新输出目录。旧schema 5/6索引不能直接传给当前schema 7的Enterprise读取器；保留旧索引并使用匹配的兼容实现，不能通过改版本标记完成转换。
 
 ## 检索配置与参数
 

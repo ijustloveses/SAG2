@@ -201,7 +201,7 @@ uv run python scripts/run_enterprise.py \
   --output-dir output/enterprise/evaluation --concurrency 20
 ```
 
-The evaluator opens the index read-only and writes `progress.json`, `summary.json`, per-question `qst_*.json` files and `requests/`. Repeating the same command reuses saved results; use a new output directory when changing models, data or settings. A schema5 index cannot be passed directly to the current schema6 reader. Keep the old file and use its matching compatibility implementation; changing a version marker does not convert an index.
+The evaluator opens the index read-only and writes `progress.json`, `summary.json`, per-question `qst_*.json` files and `requests/`. Repeating the same command reuses saved results; use a new output directory when changing models, data or settings. A schema5 or schema6 index cannot be passed directly to the current schema7 reader. Keep the old file and use its matching compatibility implementation; changing a version marker does not convert an index.
 
 ## Retrieval Configuration
 
