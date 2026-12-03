@@ -11,11 +11,11 @@ RESULTS = ROOT / "results"
 
 
 def read_json(path):
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def read_rows(path):
-    with path.open() as stream:
+    with path.open(encoding="utf-8") as stream:
         return [json.loads(line) for line in stream]
 
 
@@ -128,7 +128,7 @@ def main():
     report = {"status": "passed", "network_requests": 0, "verified": verified}
     (RESULTS / "verification.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n"
-    )
+    , encoding="utf-8")
     print(
         "Verified: three 1,000-question datasets, eight controls, and 470 EnterpriseRAG questions. No model requests."
     )

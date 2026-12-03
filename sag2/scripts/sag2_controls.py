@@ -48,7 +48,7 @@ class RecordedJev(JevClient):
 
     def check_model(self, model):
         if self.model_identity.exists():
-            expected = json.loads(self.model_identity.read_text())["actual_model"]
+            expected = json.loads(self.model_identity.read_text(encoding="utf-8"))["actual_model"]
             if expected != model:
                 raise ValueError(f"JEV model changed: expected {expected}, received {model}")
         else:
@@ -81,7 +81,7 @@ def request_totals(directory: Path) -> dict:
         "attempts_without_usage": 0,
     }
     for path in directory.glob("questions/*/requests/*/attempt-*.json"):
-        row = json.loads(path.read_text())
+        row = json.loads(path.read_text(encoding="utf-8"))
         totals["http_requests"] += 1
         if "response_text" in row:
             try:

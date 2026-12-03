@@ -22,14 +22,14 @@ def test_native_tools_keep_question_history_reasoning_and_resume(tmp_path, monke
         corpus = [
             {"title": f"Passage {i}", "text": f"Anchor bridge evidence {i}."} for i in range(24)
         ]
-        (tmp_path / "hotpotqa_corpus.json").write_text(json.dumps(corpus))
+        (tmp_path / "hotpotqa_corpus.json").write_text(json.dumps(corpus), encoding="utf-8")
         sample = {
             "_id": "question-1",
             "question": question,
             "supporting_facts": [["Passage 0", 0]],
             "context": [["Passage 0", ["Anchor bridge evidence 0."]]],
         }
-        (tmp_path / "hotpotqa.json").write_text(json.dumps([sample]))
+        (tmp_path / "hotpotqa.json").write_text(json.dumps([sample]), encoding="utf-8")
 
         async def jev(request):
             calls["jev"] += 1
@@ -197,12 +197,12 @@ def test_native_tools_keep_question_history_reasoning_and_resume(tmp_path, monke
             assert all(state["original_question"] == question for state in jev_states)
             assert jev_states[1]["current_search_query"] == "Bridge"
             assert jev_states[1]["retrieval_history"][0]["query"] == question
-            summary = json.loads((tmp_path / "output/hotpotqa/metrics.json").read_text())
+            summary = json.loads((tmp_path / "output/hotpotqa/metrics.json").read_text(encoding="utf-8"))
             assert summary["search_calls"] == 2
             assert summary["llm_usage"]["input_tokens"] == 150
             assert summary["llm_usage"]["reasoning_output_tokens"] == 9
             assert summary["llm_provider_cost_usd"] is None
-            config = (tmp_path / "output/hotpotqa/config.json").read_text()
+            config = (tmp_path / "output/hotpotqa/config.json").read_text(encoding="utf-8")
             assert "secret-" not in config
             args.resume, args.output_dir = args.output_dir, None
             await benchmark.run(args)
@@ -270,7 +270,7 @@ def test_provider_denial_and_invalid_success_never_retry(tmp_path, status, body)
                 with pytest.raises((RuntimeError, ValueError)):
                     await journal.post("llm", endpoint, "secret-value", {"model": "test"})
                 assert len(calls) == 1
-                assert all("secret-value" not in p.read_text() for p in tmp_path.rglob("*.json"))
+                assert all("secret-value" not in p.read_text(encoding="utf-8") for p in tmp_path.rglob("*.json"))
                 if status == 200:
                     with pytest.raises(ValueError, match="Inspect the saved"):
                         await journal.post("llm", endpoint, "secret-value", {"model": "test"})

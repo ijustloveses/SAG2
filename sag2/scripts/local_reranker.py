@@ -216,7 +216,7 @@ class LocalScorer:
         async with self.engine.lock:
             reused = path.exists()
             if reused:
-                response = json.loads(path.read_text())["response"]
+                response = json.loads(path.read_text(encoding="utf-8"))["response"]
             else:
                 write_json(path.with_suffix(".request.json"), request)
                 start = time.perf_counter()

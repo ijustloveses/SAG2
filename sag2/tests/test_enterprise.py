@@ -36,7 +36,7 @@ def test_one_request_per_worker_caps_20_workers_at_20_requests(monkeypatch, tmp_
 
 
 def test_sag2_file_index_matches_corpus_index_and_shares_metadata(tmp_path, monkeypatch):
-    oracle = json.loads(Path(__file__).with_name("sag2_reference.json").read_text())
+    oracle = json.loads(Path(__file__).with_name("sag2_reference.json").read_text(encoding="utf-8"))
     corpus = [dict(row) for row in oracle["corpus"]]
     for number, row in enumerate(corpus):
         row["path"] = f"dsid_{number}__{row['title'].replace(' ', '-')}.txt"
@@ -98,7 +98,7 @@ def test_sag2_file_index_matches_corpus_index_and_shares_metadata(tmp_path, monk
             assert cached.diversity_idf == original.diversity_idf
             cached.close()
         assert hashlib.sha256(path.read_bytes()).hexdigest() == before
-        metadata = json.loads(path.with_suffix(".lexical-statistics.json").read_text())
+        metadata = json.loads(path.with_suffix(".lexical-statistics.json").read_text(encoding="utf-8"))
         assert set(metadata) == {
             "index_signature",
             "document_count",

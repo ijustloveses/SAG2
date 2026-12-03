@@ -70,7 +70,7 @@ def test_local_benchmark_no_network_or_credentials_and_resume(
     corpus = [
         {"title": f"Passage {i}", "text": f"Anchor bridge necessary fact {i}."} for i in range(24)
     ]
-    (tmp_path / "hotpotqa_corpus.json").write_text(json.dumps(corpus))
+    (tmp_path / "hotpotqa_corpus.json").write_text(json.dumps(corpus), encoding="utf-8")
     (tmp_path / "hotpotqa.json").write_text(
         json.dumps(
             [
@@ -82,7 +82,7 @@ def test_local_benchmark_no_network_or_credentials_and_resume(
                 }
             ]
         )
-    )
+    , encoding="utf-8")
     parser = benchmark.build_parser()
     args = parser.parse_args(
         [
@@ -109,7 +109,7 @@ def test_local_benchmark_no_network_or_credentials_and_resume(
         ]
     )
     asyncio.run(benchmark.run(args))
-    summary = json.loads((tmp_path / "results/hotpotqa/metrics.json").read_text())
+    summary = json.loads((tmp_path / "results/hotpotqa/metrics.json").read_text(encoding="utf-8"))
     assert summary["algorithm"] == "Local SAG2"
     assert (
         summary["jev_requests"]
@@ -118,7 +118,7 @@ def test_local_benchmark_no_network_or_credentials_and_resume(
         == 0
     )
     assert summary["actual_reranker_models"] == ["local/jina/test"]
-    record = json.loads((tmp_path / "results/hotpotqa/details.jsonl").read_text())
+    record = json.loads((tmp_path / "results/hotpotqa/details.jsonl").read_text(encoding="utf-8"))
     assert "reranker_usage" in record and "jev_usage" not in record
     if protocol == "standard":
         assert len(engine.requests) == 1

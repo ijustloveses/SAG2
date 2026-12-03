@@ -12,7 +12,7 @@ from sag2 import CorpusIndex, JevClient, rank_dpp
 from enterprise_index import ReadOnlyIndex
 from scripts import build_enterprise_index
 
-DESKTOP = json.loads(Path(__file__).with_name("desktop_chunks.json").read_text())
+DESKTOP = json.loads(Path(__file__).with_name("desktop_chunks.json").read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("case", DESKTOP["cases"], ids=lambda case: case["name"])
@@ -134,16 +134,16 @@ def test_chunk_length_counts_returned_text_not_gaps(tmp_path):
 def test_enterprise_builder_accepts_complete_sentence_above_target(tmp_path, monkeypatch):
     documents = tmp_path / "documents"
     documents.mkdir()
-    (documents / "dsid_1__Guide.txt").write_text("😀" * 1500 + "。")
+    (documents / "dsid_1__Guide.txt").write_text("😀" * 1500 + "。", encoding="utf-8")
     (tmp_path / "download_manifest.json").write_text(json.dumps({
         "extraction": {"documents": 1}, "release": "fixture"
-    }))
-    (tmp_path / "questions.jsonl").write_text(json.dumps({"expected_doc_ids": ["dsid_1"]}))
+    }), encoding="utf-8")
+    (tmp_path / "questions.jsonl").write_text(json.dumps({"expected_doc_ids": ["dsid_1"]}), encoding="utf-8")
     monkeypatch.setattr("sys.argv", ["build_enterprise_index", "--dataset-dir", str(tmp_path),
         "--index-workers", "1", "--output-dir", str(tmp_path / "output"),
         "--index-path", str(tmp_path / "index.sqlite")])
     build_enterprise_index.main()
-    summary = json.loads((tmp_path / "output/summary.json").read_text())
+    summary = json.loads((tmp_path / "output/summary.json").read_text(encoding="utf-8"))
     assert summary["chunk_chars"] == 2200
     assert summary["observed_max_chunk_chars"] == 3001
     assert summary["status"] == "complete"

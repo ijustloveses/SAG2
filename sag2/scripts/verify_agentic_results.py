@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     folder = ROOT / "results/agentic"
-    manifest = json.loads((folder / "provenance.json").read_text())
+    manifest = json.loads((folder / "provenance.json").read_text(encoding="utf-8"))
     checked = {}
     for name, hashes in manifest["datasets"].items():
         target = folder / name
@@ -24,9 +24,9 @@ def main():
         corpus = ROOT / "dataset" / f"{name}_corpus.json"
         assert hashlib.sha256(corpus.read_bytes()).hexdigest() == hashes["corpus_sha256"]
         questions = DatasetLoader(name, ROOT / "dataset").get_question_records()
-        rows = [json.loads(line) for line in (target / "questions.jsonl").read_text().splitlines()]
+        rows = [json.loads(line) for line in (target / "questions.jsonl").read_text(encoding="utf-8").splitlines()]
         assert len(rows) == len(questions) == 1000
-        summary = json.loads((target / "summary.json").read_text())
+        summary = json.loads((target / "summary.json").read_text(encoding="utf-8"))
         for row, question in zip(rows, questions, strict=True):
             assert row["dataset_sample_id"] == question["id"]
             assert row["question"] == question["question"]

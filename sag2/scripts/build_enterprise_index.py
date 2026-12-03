@@ -32,7 +32,7 @@ def main():
     output = args.output_dir
     output.mkdir(parents=True, exist_ok=True)
     paths = sorted(source.rglob("*.txt"))
-    downloaded = json.loads((args.dataset_dir / "download_manifest.json").read_text())
+    downloaded = json.loads((args.dataset_dir / "download_manifest.json").read_text(encoding="utf-8"))
     expected_count = downloaded["extraction"]["documents"]
     if len(paths) != expected_count:
         raise ValueError(f"Expected {expected_count} documents, found {len(paths)}")
@@ -63,14 +63,14 @@ def main():
         "index_path": str(index_path),
         "started_at": datetime.now(ZoneInfo("Asia/Shanghai")).isoformat(),
     }
-    (output / "config.json").write_text(json.dumps(config, indent=2) + "\n")
+    (output / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     print(f"Building full index with {args.index_workers} processes: {index_path}", flush=True)
     indexed_source_ids = set()
     content_digest = hashlib.sha256()
 
     def documents():
         last = time.perf_counter()
-        with (output / "documents.jsonl").open("w") as mapping:
+        with (output / "documents.jsonl").open("w", encoding="utf-8") as mapping:
             for position, path in enumerate(paths):
                 raw = path.read_bytes()
                 text = raw.decode("utf-8")
@@ -102,7 +102,7 @@ def main():
                         "total_documents": len(paths),
                         "elapsed_seconds": round(elapsed, 1),
                     }
-                    (output / "progress.json").write_text(json.dumps(progress) + "\n")
+                    (output / "progress.json").write_text(json.dumps(progress) + "\n", encoding="utf-8")
                     print(
                         f"Indexed {position + 1:,}/{len(paths):,} ({(position + 1) / len(paths):.1%}), {elapsed:.1f}s",
                         flush=True,
@@ -136,7 +136,7 @@ def main():
             index.db.execute("INSERT INTO chunk_fts(chunk_fts) VALUES('integrity-check')")
         questions = [
             json.loads(line)
-            for line in (args.dataset_dir / "questions.jsonl").read_text().splitlines()
+            for line in (args.dataset_dir / "questions.jsonl").read_text(encoding="utf-8").splitlines()
         ]
         gold_ids = {doc_id for q in questions for doc_id in q["expected_doc_ids"]}
         missing = sorted(gold_ids - indexed_source_ids)
@@ -168,8 +168,8 @@ def main():
             )
         if content_digest.hexdigest() != hashlib.sha256().hexdigest():
             result["source_content_sha256"] = content_digest.hexdigest()
-        (output / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
-        (output / "progress.json").write_text(json.dumps(result, indent=2) + "\n")
+        (output / "summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        (output / "progress.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(result, indent=2), flush=True)
     finally:
         index.close()

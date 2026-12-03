@@ -16,7 +16,7 @@ from chunking import source_content
 def save(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
 
 
@@ -48,7 +48,7 @@ class ReadOnlyIndex(CorpusIndex):
         if shared is None:
             cache = path.with_suffix(".lexical-statistics.json")
             if cache.exists():
-                data = json.loads(cache.read_text())
+                data = json.loads(cache.read_text(encoding="utf-8"))
                 if data["index_signature"] != signature:
                     raise ValueError("Lexical statistics do not match the current index")
             else:

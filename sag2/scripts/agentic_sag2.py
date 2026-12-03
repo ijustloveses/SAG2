@@ -111,7 +111,7 @@ class SAG2Tool:
 
 
 def agent_prompt(options: dict) -> str:
-    prompt = (PROMPTS / "agentic_sag2.txt").read_text().strip()
+    prompt = (PROMPTS / "agentic_sag2.txt").read_text(encoding="utf-8").strip()
     if options["max_tool_calls"] != 3:
         n = options["max_tool_calls"]
         prompt = prompt.replace("at most three times", f"at most {n} times").replace(
@@ -131,8 +131,8 @@ async def run_agentic(
 ) -> dict:
     started = time.perf_counter()
     tool = SAG2Tool(index, jev, question, options)
-    schema = json.loads((PROMPTS / "sag2_tool.json").read_text())
-    final_schema = json.loads((PROMPTS / "agentic_result.json").read_text())
+    schema = json.loads((PROMPTS / "sag2_tool.json").read_text(encoding="utf-8"))
+    final_schema = json.loads((PROMPTS / "agentic_result.json").read_text(encoding="utf-8"))
     final_schema["properties"]["ranked_ids"].update(
         minItems=options["top_k"], maxItems=options["top_k"]
     )

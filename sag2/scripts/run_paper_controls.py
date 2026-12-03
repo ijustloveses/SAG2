@@ -91,14 +91,14 @@ class Client(RecordedJev):
         if digest not in self.successes and len(self.successes) >= self.success_cap:
             raise ValueError("Successful request budget exhausted before sending")
         if response_path.exists():
-            data = json.loads(response_path.read_text())
+            data = json.loads(response_path.read_text(encoding="utf-8"))
             self.check_model(data["model"])
             self.successes.add(digest)
             return data
         save_json(folder / "request.json", {"endpoint": self.endpoint, "payload": payload})
         shared = OUT / "response-cache" / f"{digest}.json"
         if shared.exists():
-            saved = json.loads(shared.read_text())
+            saved = json.loads(shared.read_text(encoding="utf-8"))
             data = saved["response"]
             self.check_model(data["model"])
             save_json(
@@ -221,7 +221,7 @@ class Client(RecordedJev):
 
 
 def records():
-    samples = json.loads((DATA / "musique.json").read_text())
+    samples = json.loads((DATA / "musique.json").read_text(encoding="utf-8"))
     rows = []
     for i, q in enumerate(samples):
         gold = list(
@@ -283,12 +283,12 @@ def summarize(destination, rows):
             "actual_judgments": summary["candidate_judgments"],
         }
     save_json(destination / "summary.json", summary)
-    with (destination / "details.jsonl").open("w") as stream:
+    with (destination / "details.jsonl").open("w", encoding="utf-8") as stream:
         for r in rows:
             stream.write(
                 (
                     destination / "questions" / f"{r['question_index']:06d}" / "result.json"
-                ).read_text()
+                ).read_text(encoding="utf-8")
                 + "\n"
             )
     return summary
@@ -297,7 +297,7 @@ def summarize(destination, rows):
 async def variant(name, mode, index, data, caps, session, gate, state, feedback=None, graph=None):
     destination = OUT / name
     completed = {
-        int(p.parent.name): compact_record(json.loads(p.read_text()))
+        int(p.parent.name): compact_record(json.loads(p.read_text(encoding="utf-8")))
         for p in destination.glob("questions/*/result.json")
     }
     pending = iter(r for r in data if r["question_index"] not in completed)
@@ -322,7 +322,7 @@ async def variant(name, mode, index, data, caps, session, gate, state, feedback=
             )
             save_json(folder / "started.json", {"started_at": datetime.now(UTC).isoformat()})
             if mode == "matched":
-                ref = json.loads((reference / f"{i:06d}" / "result.json").read_text())
+                ref = json.loads((reference / f"{i:06d}" / "result.json").read_text(encoding="utf-8"))
                 k = ref["candidate_judgments"]
                 hits = index.retrieve(index.match_query(r["question"]), set(), k)
                 pool = [{**h, "fusion_score": 1 / (61 + j)} for j, h in enumerate(hits)]
@@ -369,7 +369,7 @@ async def variant(name, mode, index, data, caps, session, gate, state, feedback=
                 "successful_request_cap": client.success_cap,
             }
             responses = [
-                json.loads((folder / "requests" / digest / "success.json").read_text())
+                json.loads((folder / "requests" / digest / "success.json").read_text(encoding="utf-8"))
                 for digest in client.successes
             ]
             row["logical_usage"] = {
@@ -404,9 +404,9 @@ async def main():
     if not os.getenv("JEV_API_KEY"):
         raise ValueError("Set OPENROUTER_API_KEY or JEV_API_KEY")
     data = records()
-    caps = json.loads(CAPS.read_text())
+    caps = json.loads(CAPS.read_text(encoding="utf-8"))
     assert set(caps) == {r["dataset_sample_id"] for r in data}
-    corpus = json.loads((DATA / "musique_corpus.json").read_text())
+    corpus = json.loads((DATA / "musique_corpus.json").read_text(encoding="utf-8"))
     signature = sag2.corpus_fingerprint(DATA / "musique_corpus.json")
     identity = {
         "sources": {
@@ -431,7 +431,7 @@ async def main():
     }
     manifest = OUT / "manifest.json"
     if manifest.exists():
-        assert json.loads(manifest.read_text()) == identity, (
+        assert json.loads(manifest.read_text(encoding="utf-8")) == identity, (
             "Source or protocol changed; resume refused"
         )
     else:
@@ -474,7 +474,7 @@ async def main():
             for r in cost_rows:
                 folder = OUT / "sag2_h2" / "questions" / f"{r['question_index']:06d}"
                 for p in folder.glob("requests/*/attempt-*.json"):
-                    a = json.loads(p.read_text())
+                    a = json.loads(p.read_text(encoding="utf-8"))
                     if "response_text" in a:
                         try:
                             response = json.loads(a["response_text"])
@@ -496,7 +496,7 @@ async def main():
                     "successful_scoring_requests": sum(
                         r["successful_scoring_requests"] for r in cost_rows
                     ),
-                    "index": json.loads((OUT / "index-cost.json").read_text()),
+                    "index": json.loads((OUT / "index-cost.json").read_text(encoding="utf-8")),
                     "online_latency": "not reported; provider queueing is not separable",
                 },
             )
@@ -544,6 +544,6 @@ if __name__ == "__main__":
     OUT, DATA, CAPS, ENV_FILE = args.output_dir, args.dataset_dir, args.request_caps, args.env_file
     CONCURRENCY = args.concurrency
     OUT.mkdir(parents=True, exist_ok=True)
-    with (OUT / "run.lock").open("w") as lock:
+    with (OUT / "run.lock").open("w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         asyncio.run(main())

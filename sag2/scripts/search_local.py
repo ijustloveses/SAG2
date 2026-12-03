@@ -14,7 +14,7 @@ async def run(args):
     engine = LocalReranker(
         args.model_path, args.reranker, args.backend, args.device, args.batch_size
     )
-    with args.corpus.open() as stream:
+    with args.corpus.open(encoding="utf-8") as stream:
         corpus = json.load(stream)
     if (
         not isinstance(corpus, list)

@@ -65,7 +65,7 @@ async def verify(directory):
         assert len(calls) == 3 and len(client.successes) == 1
         assert all(json.loads(p["state"])["previously_retrieved_evidence"] == [] for p in calls)
         assert [
-            json.loads(p.read_text())["status"]
+            json.loads(p.read_text(encoding="utf-8"))["status"]
             for p in sorted((directory / "question").glob("requests/*/attempt-*.json"))
         ] == [499, 500, 200]
         await client.score("Query", [candidate], [])

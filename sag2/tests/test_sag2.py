@@ -11,18 +11,18 @@ from aiohttp import web
 from scripts import run_sag2_benchmark as benchmark
 
 sag2 = __import__("sag2")
-ORACLE = json.loads(Path(__file__).with_name("sag2_reference.json").read_text())
+ORACLE = json.loads(Path(__file__).with_name("sag2_reference.json").read_text(encoding="utf-8"))
 
 
 def test_corpus_precheck_preserves_source_whitespace(tmp_path, caplog):
     body = "   This passage begins with spaces."
     (tmp_path / "hotpotqa_corpus.json").write_text(json.dumps([
         {"title": "Town", "text": body}
-    ]))
+    ]), encoding="utf-8")
     (tmp_path / "hotpotqa.json").write_text(json.dumps([
         {"_id": "q1", "question": "Where?", "supporting_facts": [["Town", 0]],
          "context": [["Town", [body]]]}
-    ]))
+    ]), encoding="utf-8")
     _, records, _ = benchmark.load_dataset("hotpotqa", tmp_path)
     assert records[0]["gold_docs"] == [f"Town\n{body}"]
     assert "do not exactly match the corpus" not in caplog.text
@@ -378,7 +378,7 @@ def test_file_index_preserves_retrieval_without_storing_text(tmp_path, index_wor
         source = lean.db.execute(
             "SELECT path FROM source_files WHERE document_id=?", (actual[0]["document_id"],)
         ).fetchone()[0]
-        (tmp_path / source).write_text("Source changed")
+        (tmp_path / source).write_text("Source changed", encoding="utf-8")
         with pytest.raises(ValueError, match="Source changed since indexing"):
             lean.retrieve('"anchor"', set(), 20)
     finally:
@@ -639,8 +639,8 @@ def test_all_dataset_cli_checkpoint_resume_and_result_contract(tmp_path):
         ],
     }
     for name, samples in rows.items():
-        (tmp_path / f"{name}.json").write_text(json.dumps(samples))
-        (tmp_path / f"{name}_corpus.json").write_text(json.dumps(corpus))
+        (tmp_path / f"{name}.json").write_text(json.dumps(samples), encoding="utf-8")
+        (tmp_path / f"{name}_corpus.json").write_text(json.dumps(corpus), encoding="utf-8")
     args = benchmark.build_parser().parse_args(
         ["--dataset-dir", str(tmp_path), "--max-hops", "0", "--cache-dir", str(tmp_path / "cache")]
     )
@@ -649,13 +649,13 @@ def test_all_dataset_cli_checkpoint_resume_and_result_contract(tmp_path):
     client = OracleJev()
     for name in benchmark.DATASETS:
         summary = asyncio.run(benchmark.run_dataset(name, args, client, tmp_path / "output"))
-        config = json.loads((tmp_path / "output" / name / "config.json").read_text())
+        config = json.loads((tmp_path / "output" / name / "config.json").read_text(encoding="utf-8"))
         assert config["algorithm"] == "SAG2"
         assert config["jev_question_type"] == "noul"
         prefix = "Recall"
         assert summary["metrics"][f"{prefix}@5"] == 1
         result_path = tmp_path / "output" / name / "search_results.json"
-        search_rows = json.loads(result_path.read_text())
+        search_rows = json.loads(result_path.read_text(encoding="utf-8"))
         assert search_rows[0]["retrieved_docs"] == ["Anchor\nAnchor evidence"]
         assert search_rows[0]["dataset_sample_id"] == (rows[name][0].get("_id", "musique"))
     assert len(client.payloads) == 3

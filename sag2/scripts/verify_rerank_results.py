@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     folder = ROOT / "results/rerank"
-    summary = json.loads((folder / "summary.json").read_text())
+    summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
     verified, aggregate_only = 0, []
     for name, entry in summary["experiments"].items():
         if entry["records"] is None:
@@ -21,7 +21,7 @@ def main():
         source = folder / entry["records"]
         if hashlib.sha256(source.read_bytes()).hexdigest() != entry["records_sha256"]:
             raise ValueError(f"Reranker records changed: {name}")
-        rows = [json.loads(line) for line in source.read_text().splitlines()]
+        rows = [json.loads(line) for line in source.read_text(encoding="utf-8").splitlines()]
         questions = {
             r["id"]: r["question"]
             for r in DatasetLoader(entry["dataset"], ROOT / "dataset").get_question_records()

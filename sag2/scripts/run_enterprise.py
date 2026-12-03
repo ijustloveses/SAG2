@@ -116,13 +116,13 @@ class RecordedJev(JevClient):
             self.round_dir.mkdir(parents=True, exist_ok=True)
             saved_payload = self.round_dir / "payload.json"
             if saved_payload.exists():
-                if json.loads(saved_payload.read_text()) != payload:
+                if json.loads(saved_payload.read_text(encoding="utf-8")) != payload:
                     raise ValueError("Resume payload differs from the saved request")
             else:
                 save(saved_payload, payload)
             response_path = self.round_dir / "response.json"
             if response_path.exists():
-                response = json.loads(response_path.read_text())
+                response = json.loads(response_path.read_text(encoding="utf-8"))
                 self.reused += 1
             else:
                 self.attempt = len(list(self.round_dir.glob("attempt_*.json")))
@@ -196,11 +196,11 @@ def main():
     if not 1 <= args.concurrency <= 20:
         parser.error("Concurrency must be between 1 and 20")
     source = args.dataset_dir / "questions.jsonl"
-    questions = [json.loads(line) for line in source.read_text().splitlines()]
+    questions = [json.loads(line) for line in source.read_text(encoding="utf-8").splitlines()]
     assert len(questions) == 500 and len({q["question_id"] for q in questions}) == 500
     eligible = [q for q in questions if q["expected_doc_ids"]]
     assert len(eligible) == 470
-    build = json.loads(args.index_summary.read_text())
+    build = json.loads(args.index_summary.read_text(encoding="utf-8"))
     env = dotenv_values(args.env_file)
     api_key = (
         env.get("OPENROUTER_API_KEY")
@@ -236,7 +236,7 @@ def main():
         },
     }
     if (output / "config.json").exists():
-        if json.loads((output / "config.json").read_text()) != config:
+        if json.loads((output / "config.json").read_text(encoding="utf-8")) != config:
             raise ValueError("Resume configuration differs")
     else:
         save(output / "config.json", config)
@@ -268,7 +268,7 @@ def main():
         "statuses": Counter(),
     }
     results = {
-        q["question_id"]: json.loads((output / f"{q['question_id']}.json").read_text())
+        q["question_id"]: json.loads((output / f"{q['question_id']}.json").read_text(encoding="utf-8"))
         for q in eligible
         if (output / f"{q['question_id']}.json").exists()
     }
@@ -305,7 +305,7 @@ def main():
         save(output / "summary.json", summary)
         save(output / "progress.json", {k: v for k, v in summary.items() if k != "by_category"})
         temporary = output / "metrics_by_category.tmp"
-        with temporary.open("w", newline="") as file:
+        with temporary.open("w", newline="", encoding="utf-8") as file:
             writer = csv.writer(file)
             writer.writerow(
                 [
