@@ -294,7 +294,14 @@ uv run python docs_index.py --docs-dir /data/docs --index-dir /data/docs-index
 uv run python docs_search.py --index-dir /data/docs-index -q "question one" -q "question two" --top-k 10 --output results.json
 ```
 
-The title is the file's first level-1 heading, else its file name. Empty files, non-UTF-8 files and hidden directories are skipped with a notice. `--unit document` returns the best passage of each file instead of the top-k passages (default `chunk`). Each result has `path`, `heading`, `content` and `jev_score`. Search needs the Jev settings in `.env` and returns evidence only. The index records source hashes: after a document changes or this repository's code is upgraded, search refuses to run; rerun `docs_index.py`.
+The title is the file's first level-1 heading, else its file name. Empty files, non-UTF-8 files and hidden directories are skipped with a notice. `--unit document` returns the best passage of each file instead of the top-k passages (default `chunk`). Each result has `path`, `heading`, `content` and `jev_score`. Search needs the Jev settings in `.env` and returns evidence only.
+
+Add `--mode agentic` for Agentic SAG2: an LLM chooses the follow-up searches (up to `--max-tool-calls`, default 3) and the final ranking; results also carry `search_calls` and `relations`. It needs the LLM settings in `.env` (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API`, `LLM_API_KEY`; add `--llm-json-mode off` for chat backends that skip tool calls in JSON mode) and requires `5 <= top-k <= return-k (20) <= candidate-k (100)`. Per-question request logs go to `--work-dir` (default `output/docs_agentic/<time>`).
+
+```bash
+uv run python docs_search.py --index-dir /data/docs-index --mode agentic -q "question" --top-k 10
+```
+ The index records source hashes: after a document changes or this repository's code is upgraded, search refuses to run; rerun `docs_index.py`.
 
 The current SAG2 entry points return evidence. The original SAG upload, answer-generation and LLM Judge workflows are preserved separately in [sag/](../sag/README.md).
 

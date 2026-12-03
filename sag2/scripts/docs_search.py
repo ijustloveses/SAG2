@@ -14,12 +14,15 @@ import json
 import logging
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import aiohttp
 from dotenv import load_dotenv
 
+from agentic_sag2 import run_agentic
 from docs_index import load_manifest, open_index
+from model_api import RecordedJev, RequestJournal
 from sag2 import JevClient, search_sag2
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -85,6 +88,45 @@ async def run(args: argparse.Namespace, questions: list[str]) -> list[dict]:
             async def one(position: int, question: str) -> None:
                 async with semaphore:
                     try:
+                        if args.mode == "agentic":
+                            # Each question gets its own journal so identical requests replay.
+                            directory = args.work_dir / f"q{position + 1:04d}"
+                            journal = RequestJournal(session, directory / "requests")
+                            found = await run_agentic(
+                                index,
+                                RecordedJev(
+                                    journal,
+                                    args.jev_base_url,
+                                    args.jev_model,
+                                    args.jev_api_key,
+                                    context_tokens=args.jev_context_tokens,
+                                    batch_tokens=args.jev_batch_tokens,
+                                ),
+                                question,
+                                journal,
+                                args.llm_config,
+                                args.llm_api_key,
+                                {
+                                    "candidate_k": args.candidate_k,
+                                    "seed_k": args.seed_k,
+                                    "max_hops": args.max_hops,
+                                    "expansion_term_limit": args.expansion_term_limit,
+                                    "top_k": args.top_k,
+                                    "return_k": args.return_k,
+                                    "max_tool_calls": args.max_tool_calls,
+                                },
+                            )
+                            results[position] = {
+                                "question": question,
+                                "results": select(found["candidates"], args.top_k, args.unit),
+                                "search_calls": found["search_calls"],
+                                "relations": {
+                                    key: found["final"].get(key)
+                                    for key in ("confirmed_relations", "unresolved_relations")
+                                },
+                                "elapsed_ms": found["elapsed_ms"],
+                            }
+                            return
                         found = await search_sag2(
                             index,
                             client,
@@ -141,7 +183,28 @@ def main() -> None:
     parser.add_argument("--concurrency", type=int, default=4, help="Questions searched at once")
     parser.add_argument("--candidate-k", type=int, default=100)
     parser.add_argument("--seed-k", type=int, default=10)
-    parser.add_argument("--max-hops", type=int, default=2, help="Expansion rounds 0-2")
+    parser.add_argument(
+        "--mode",
+        choices=["sag2", "agentic"],
+        default="sag2",
+        help="agentic: an LLM chooses the follow-up searches and the final ranking",
+    )
+    parser.add_argument("--max-hops", type=int, help="Expansion rounds 0-2 (default 2; agentic 1)")
+    parser.add_argument("--max-tool-calls", type=int, default=3, help="Agentic: searches per question")
+    parser.add_argument("--return-k", type=int, default=20, help="Agentic: passages per search")
+    parser.add_argument(
+        "--work-dir",
+        type=Path,
+        help="Agentic: where per-question request logs go (default output/docs_agentic/<time>)",
+    )
+    parser.add_argument("--llm-base-url", help="Agentic: OpenAI-compatible base URL, including /v1")
+    parser.add_argument("--llm-model")
+    parser.add_argument("--llm-api", choices=["responses", "chat"])
+    parser.add_argument("--llm-api-key-env", default="LLM_API_KEY")
+    parser.add_argument("--llm-json-mode", choices=["on", "off"])
+    parser.add_argument(
+        "--reasoning-effort", choices=["default", "none", "low", "medium", "high", "xhigh", "max"]
+    )
     parser.add_argument("--expansion-term-limit", type=int, default=20)
     parser.add_argument("--timeout", type=float, default=300)
     parser.add_argument(
@@ -155,10 +218,16 @@ def main() -> None:
     for name in ("top_k", "concurrency", "candidate_k", "seed_k", "expansion_term_limit", "timeout"):
         if getattr(args, name) <= 0:
             parser.error(f"--{name.replace('_', '-')} must be positive")
+    if args.max_hops is None:
+        args.max_hops = 1 if args.mode == "agentic" else 2
     if not 0 <= args.max_hops <= 2:
         parser.error("--max-hops must be 0-2")
     if args.seed_k > args.candidate_k or args.top_k > args.candidate_k:
         parser.error("seed-k and top-k cannot exceed candidate-k")
+    if args.mode == "agentic" and not 5 <= args.top_k <= args.return_k <= args.candidate_k:
+        parser.error("agentic mode requires 5 <= top-k <= return-k <= candidate-k")
+    if args.max_tool_calls <= 0:
+        parser.error("--max-tool-calls must be positive")
 
     load_dotenv(args.env_file)
     args.jev_base_url = args.jev_base_url or os.getenv(
@@ -175,6 +244,23 @@ def main() -> None:
         os.getenv("JEV_BATCH_TOKENS", "0")
         or (args.jev_context_tokens if args.jev_context_tokens != 32000 else 64000)
     )
+    if args.mode == "agentic":
+        args.llm_config = {
+            "base_url": args.llm_base_url or os.getenv("LLM_BASE_URL", "https://api.openai.com/v1"),
+            "model": args.llm_model or os.getenv("LLM_MODEL", "gpt-6.1-sol"),
+            "api": args.llm_api or os.getenv("LLM_API", "responses"),
+            "json_mode": args.llm_json_mode or os.getenv("LLM_JSON_MODE", "on"),
+            "reasoning_effort": args.reasoning_effort or os.getenv("LLM_REASONING_EFFORT", "high"),
+        }
+        args.llm_api_key = os.getenv(args.llm_api_key_env) or os.getenv("OPENAI_API_KEY", "")
+        if args.llm_config["api"] not in ("responses", "chat"):
+            raise SystemExit("LLM_API must be responses or chat")
+        if args.llm_config["json_mode"] not in ("on", "off"):
+            raise SystemExit("LLM_JSON_MODE must be on or off")
+        if not args.llm_api_key:
+            raise SystemExit(f"请设置 {args.llm_api_key_env}（或 OPENAI_API_KEY）")
+        if args.work_dir is None:
+            args.work_dir = ROOT / "output" / "docs_agentic" / datetime.now().strftime("%Y%m%d_%H%M%S")
     questions = read_questions(args)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
     results = asyncio.run(run(args, questions))
