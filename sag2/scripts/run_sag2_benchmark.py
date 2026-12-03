@@ -107,6 +107,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--llm-api", choices=["responses", "chat"])
     parser.add_argument("--llm-api-key-env", default="LLM_API_KEY")
     parser.add_argument(
+        "--llm-json-mode",
+        choices=["on", "off"],
+        help="Chat API only: send response_format=json_object. Turn off for backends that "
+        "skip tool calls in JSON mode (default on)",
+    )
+    parser.add_argument(
         "--reasoning-effort", choices=["default", "none", "low", "medium", "high", "xhigh", "max"]
     )
     parser.add_argument("--expansion-term-limit", type=int, default=20)
@@ -545,11 +551,14 @@ async def run(args: argparse.Namespace) -> None:
             "base_url": args.llm_base_url or os.getenv("LLM_BASE_URL", "https://api.openai.com/v1"),
             "model": args.llm_model or os.getenv("LLM_MODEL", "gpt-6.1-sol"),
             "api": args.llm_api or os.getenv("LLM_API", "responses"),
+            "json_mode": args.llm_json_mode or os.getenv("LLM_JSON_MODE", "on"),
             "reasoning_effort": args.reasoning_effort or os.getenv("LLM_REASONING_EFFORT", "high"),
         }
         args.llm_api_key = os.getenv(args.llm_api_key_env) or os.getenv("OPENAI_API_KEY", "")
         if args.llm_config["api"] not in ("responses", "chat"):
             raise ValueError("LLM_API must be responses or chat")
+        if args.llm_config["json_mode"] not in ("on", "off"):
+            raise ValueError("LLM_JSON_MODE must be on or off")
         if not args.index_only and not args.llm_api_key:
             raise ValueError(f"Set {args.llm_api_key_env} or OPENAI_API_KEY for agentic mode")
     if not args.index_only and args.mode != "local" and not api_key:

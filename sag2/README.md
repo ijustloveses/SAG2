@@ -308,6 +308,7 @@ LLM_API_KEY=your_llm_key
 LLM_BASE_URL=https://api.openai.com/v1
 LLM_MODEL=gpt-6.1-sol
 LLM_API=responses
+# LLM_JSON_MODE=off   # chat API only; set off if the backend skips tool calls in JSON mode
 LLM_REASONING_EFFORT=high
 ```
 

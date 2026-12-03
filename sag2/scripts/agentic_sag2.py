@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import json
+import re
 from pathlib import Path
 import time
 
@@ -110,6 +111,12 @@ class SAG2Tool:
         }
 
 
+def strip_code_fence(text: str) -> str:
+    """Models without JSON mode often wrap the final JSON in a Markdown code fence."""
+    match = re.fullmatch(r"\s*```[A-Za-z]*\s*\n(.*?)\n?\s*```\s*", text, re.DOTALL)
+    return match[1] if match else text
+
+
 def agent_prompt(options: dict) -> str:
     prompt = (PROMPTS / "agentic_sag2.txt").read_text(encoding="utf-8").strip()
     if options["max_tool_calls"] != 3:
@@ -178,8 +185,9 @@ async def run_agentic(
             payload.update(
                 messages=history,
                 tools=[{"type": "function", "function": definition}],
-                response_format={"type": "json_object"},
             )
+            if llm.get("json_mode", "on") == "on":
+                payload["response_format"] = {"type": "json_object"}
             if llm["reasoning_effort"] != "default":
                 payload["reasoning_effort"] = llm["reasoning_effort"]
         response = await journal.post("llm", endpoint, api_key, payload)
@@ -230,7 +238,7 @@ async def run_agentic(
             ]
             final_text = message.get("content") or ""
         if not calls:
-            final = json.loads(final_text)
+            final = json.loads(strip_code_fence(final_text))
             ids = final["ranked_ids"]
             if not tool.calls or not isinstance(ids, list) or len(ids) != options["top_k"]:
                 raise ValueError("Final output must rank the required number of retrieved passages")
