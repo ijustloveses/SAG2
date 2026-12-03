@@ -126,8 +126,10 @@ class RequestJournal:
 
 
 class RecordedJev(JevClient):
-    def __init__(self, journal: RequestJournal, endpoint: str, model: str, api_key: str):
-        super().__init__(journal.session, endpoint, model, api_key)
+    def __init__(
+        self, journal: RequestJournal, endpoint: str, model: str, api_key: str, **options
+    ):
+        super().__init__(journal.session, endpoint, model, api_key, **options)
         self.journal = journal
 
     async def request(self, payload: dict) -> dict:

@@ -816,6 +816,8 @@ class JevClient:
         api_key: str,
         *,
         question_type: str = "noul",
+        context_tokens: int = 32000,
+        batch_tokens: int = 64000,
     ):
         self.session, self.endpoint, self.model, self.api_key = (
             session,
@@ -829,6 +831,8 @@ class JevClient:
         if question_type != "noul":
             raise ValueError("SAG2 uses the noul question type")
         self.question_type = question_type
+        # Per-request prompt limits of the deployed model (state + questions).
+        self.context_tokens, self.batch_tokens = context_tokens, batch_tokens
 
     async def request(self, payload: dict) -> dict:
         failures = Counter()
@@ -849,7 +853,16 @@ class JevClient:
                         if response.status != 499:
                             limited_retries += 1
                     else:
-                        response.raise_for_status()
+                        if response.status >= 400:
+                            # raise_for_status drops the body, which is what explains a 4xx.
+                            body = (await response.text())[:2000].replace(self.api_key, "<REDACTED>")
+                            raise aiohttp.ClientResponseError(
+                                response.request_info,
+                                response.history,
+                                status=response.status,
+                                message=f"{response.reason}: {body}",
+                                headers=response.headers,
+                            )
                         data = await response.json()
                         data["request_attempts"] = 1
                         data["http_attempts"] = attempt
@@ -919,11 +932,11 @@ class JevClient:
             if candidate.get("heading"):
                 question["instructions"]["candidate_heading"] = candidate["heading"]
             tokens = len(self.encoding.encode(compact_json(question), disallowed_special=())) + 64
-            if state_tokens + tokens > 32000:
+            if state_tokens + tokens > self.context_tokens:
                 raise ValueError(
-                    f"Jev candidate {candidate['id']} exceeds 32000-token context budget ({state_tokens + tokens}); source text was not truncated"
+                    f"Jev candidate {candidate['id']} exceeds {self.context_tokens}-token context budget ({state_tokens + tokens}); source text was not truncated"
                 )
-            if estimated + tokens > 64000:
+            if estimated + tokens > self.batch_tokens:
                 batches.append((questions, estimated))
                 questions, estimated = {}, state_tokens
             questions[f"candidate_{candidate['id']}"] = question

@@ -132,6 +132,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--jev-base-url", help="Jev base URL or the complete /decisions endpoint")
     parser.add_argument("--jev-model")
     parser.add_argument(
+        "--jev-context-tokens",
+        type=int,
+        help="Max prompt tokens per Jev request, state included (env JEV_CONTEXT_TOKENS, default 32000)",
+    )
+    parser.add_argument(
+        "--jev-batch-tokens",
+        type=int,
+        help="Max estimated tokens per Jev batch (env JEV_BATCH_TOKENS, default: context limit "
+        "if set, else 64000)",
+    )
+    parser.add_argument(
         "--jev-question-type",
         choices=["noul"],
         default="noul",
@@ -247,6 +258,8 @@ async def run_dataset(
         "limit": args.limit,
         "jev_base_url": args.jev_base_url,
         "jev_model": args.jev_model,
+        "jev_context_tokens": args.jev_context_tokens,
+        "jev_batch_tokens": args.jev_batch_tokens,
         "jev_question_type": args.jev_question_type,
         "expansion_term_method": EXPANSION_METHOD,
         "expansion_retrieval_method": RETRIEVAL_METHOD,
@@ -339,7 +352,12 @@ async def run_dataset(
                             client.session, output / "requests" / str(question_index)
                         )
                         agent_jev = RecordedJev(
-                            journal, args.jev_base_url, args.jev_model, args.jev_api_key
+                            journal,
+                            args.jev_base_url,
+                            args.jev_model,
+                            args.jev_api_key,
+                            context_tokens=args.jev_context_tokens,
+                            batch_tokens=args.jev_batch_tokens,
                         )
                         result = await run_agentic(
                             index,
@@ -546,6 +564,13 @@ async def run(args: argparse.Namespace) -> None:
     args.jev_model = args.jev_model or os.getenv("JEV_MODEL", "typesafe/jev-1.13")
     api_key = os.getenv("OPENROUTER_API_KEY") or os.getenv("JEV_API_KEY", "")
     args.jev_api_key = api_key
+    args.jev_context_tokens = args.jev_context_tokens or int(
+        os.getenv("JEV_CONTEXT_TOKENS", "32000")
+    )
+    args.jev_batch_tokens = args.jev_batch_tokens or int(
+        os.getenv("JEV_BATCH_TOKENS", "0")
+        or (args.jev_context_tokens if args.jev_context_tokens != 32000 else 64000)
+    )
     if args.mode == "agentic":
         args.llm_config = {
             "base_url": args.llm_base_url or os.getenv("LLM_BASE_URL", "https://api.openai.com/v1"),
@@ -591,6 +616,8 @@ async def run(args: argparse.Namespace) -> None:
                 args.jev_model,
                 api_key,
                 question_type=args.jev_question_type,
+                context_tokens=args.jev_context_tokens,
+                batch_tokens=args.jev_batch_tokens,
             )
         )
         for name in names:
