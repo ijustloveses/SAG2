@@ -744,3 +744,23 @@ def test_reopening_index_reuses_persisted_statistics(tmp_path, monkeypatch):
         assert changed.retrieve('"bridge"', set(), 10) == []
     finally:
         changed.close()
+
+
+def test_jev_never_sends_an_empty_batch_when_batch_limit_is_below_context_limit():
+    class Recorder(sag2.JevClient):
+        def __init__(self):
+            super().__init__(None, "http://localhost/systemone", "m", "k", context_tokens=5000, batch_tokens=10)
+            self.sizes = []
+
+        async def request(self, payload):
+            self.sizes.append(len(payload["questions"]))
+            return {
+                "model": "m",
+                "answers": {k: {"type": "noul", "noul": 0.5} for k in payload["questions"]},
+            }
+
+    client = Recorder()
+    candidates = [{"id": i, "title": f"T{i}", "content": "text " * 20} for i in range(3)]
+    scored, _ = asyncio.run(client.score("q", candidates, []))
+    assert len(scored) == 3
+    assert client.sizes == [1, 1, 1]

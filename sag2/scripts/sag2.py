@@ -856,6 +856,10 @@ class JevClient:
                         if response.status >= 400:
                             # raise_for_status drops the body, which is what explains a 4xx.
                             body = (await response.text())[:2000].replace(self.api_key, "<REDACTED>")
+                            body += (
+                                f" [request: {len(payload.get('questions', {}))} questions, "
+                                f"state {len(payload.get('state', ''))} chars]"
+                            )
                             raise aiohttp.ClientResponseError(
                                 response.request_info,
                                 response.history,
@@ -936,7 +940,8 @@ class JevClient:
                 raise ValueError(
                     f"Jev candidate {candidate['id']} exceeds {self.context_tokens}-token context budget ({state_tokens + tokens}); source text was not truncated"
                 )
-            if estimated + tokens > self.batch_tokens:
+            # A lone candidate that already exceeds the batch limit still has to be sent.
+            if questions and estimated + tokens > self.batch_tokens:
                 batches.append((questions, estimated))
                 questions, estimated = {}, state_tokens
             questions[f"candidate_{candidate['id']}"] = question
