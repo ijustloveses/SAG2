@@ -281,6 +281,20 @@ Plain SAG2 resumes completed questions. Agentic and local modes also reuse succe
 | `scripts/verify_agentic_results.py` | Verify 3,000 retained best Agentic results |
 | `scripts/verify_rerank_results.py` | Verify retained reranking results |
 | `scripts/search_local.py` | Query a custom JSON corpus with local reranking |
+| `scripts/docs_index.py` | Index your own Markdown tree (no questions or labels needed) |
+| `scripts/docs_search.py` | Ask questions against that index and get top-k evidence |
+
+### Index and search your own Markdown directory
+
+```bash
+cd scripts
+# 1. Index: reads .md/.markdown recursively, copies nothing; the index dir holds only the index and manifest.json
+uv run python docs_index.py --docs-dir /data/docs --index-dir /data/docs-index
+# 2. Search: repeat -q, or use --queries-file (one question per line, or a .json list of strings)
+uv run python docs_search.py --index-dir /data/docs-index -q "question one" -q "question two" --top-k 10 --output results.json
+```
+
+The title is the file's first level-1 heading, else its file name. Empty files, non-UTF-8 files and hidden directories are skipped with a notice. `--unit document` returns the best passage of each file instead of the top-k passages (default `chunk`). Each result has `path`, `heading`, `content` and `jev_score`. Search needs the Jev settings in `.env` and returns evidence only. The index records source hashes: after a document changes or this repository's code is upgraded, search refuses to run; rerun `docs_index.py`.
 
 The current SAG2 entry points return evidence. The original SAG upload, answer-generation and LLM Judge workflows are preserved separately in [sag/](../sag/README.md).
 

@@ -281,6 +281,20 @@ uv run python scripts/run_sag2_benchmark.py \
 | `scripts/verify_agentic_results.py` | 复核3,000题最佳Agentic记录 |
 | `scripts/verify_rerank_results.py` | 复核保留的Rerank结果 |
 | `scripts/search_local.py` | 使用本地Rerank查询自有JSON语料 |
+| `scripts/docs_index.py` | 为自有Markdown目录建索引（无需题目和标注） |
+| `scripts/docs_search.py` | 对该索引提问，返回top-k证据 |
+
+### 索引并检索自己的Markdown目录
+
+```bash
+cd scripts
+# 1. 建索引：递归读取 .md/.markdown，不复制原文，索引目录只存索引和manifest.json
+uv run python docs_index.py --docs-dir /data/docs --index-dir /data/docs-index
+# 2. 检索：-q 可重复，或用 --queries-file（每行一题，或 .json 字符串列表）
+uv run python docs_search.py --index-dir /data/docs-index -q "问题一" -q "问题二" --top-k 10 --output results.json
+```
+
+标题取文件的第一个一级标题，没有则用文件名；空文件、非UTF-8文件和隐藏目录会被跳过并提示。`--unit document` 按文件去重，每个文件只返回最相关的片段，默认 `chunk` 直接返回top-k片段。结果含 `path`、`heading`、`content`、`jev_score`。检索需要 `.env` 中的 JEV 配置，只返回证据。索引记录原文哈希：文档变更或升级本仓库代码后，检索会报错，重新运行 `docs_index.py` 即可。
 
 SAG2当前入口返回证据，不包含原SAG的答案生成和LLM Judge流程。原论文的上传、检索、问答和Judge命令完整保留在 [sag/](../sag/README-CN.md)。
 
