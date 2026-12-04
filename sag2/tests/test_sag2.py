@@ -764,3 +764,30 @@ def test_jev_never_sends_an_empty_batch_when_batch_limit_is_below_context_limit(
     scored, _ = asyncio.run(client.score("q", candidates, []))
     assert len(scored) == 3
     assert client.sizes == [1, 1, 1]
+
+
+def test_jev_fit_state_drops_tail_evidence_instead_of_failing(caplog):
+    class Recorder(sag2.JevClient):
+        def __init__(self, **options):
+            super().__init__(None, "http://localhost/systemone", "m", "k", context_tokens=3000, **options)
+            self.states = []
+
+        async def request(self, payload):
+            self.states.append(json.loads(payload["state"]))
+            return {
+                "model": "m",
+                "answers": {k: {"type": "noul", "noul": 0.5} for k in payload["questions"]},
+            }
+
+    evidence = [{"id": 100 + i, "title": f"E{i}", "content": f"证据{i} " * 400} for i in range(10)]
+    candidates = [{"id": 1, "title": "T", "content": "候选 " * 20}]
+    with pytest.raises(ValueError, match="context budget"):
+        asyncio.run(Recorder().score("q", candidates, evidence))
+    client = Recorder(fit_state=True)
+    scored, _ = asyncio.run(client.score("q", candidates, evidence))
+    kept = client.states[0]["previously_retrieved_evidence"]
+    assert len(scored) == 1 and 0 < len(kept) < 10
+    # Highest-priority (leading) passages survive, whole and untruncated.
+    assert [row["title"] for row in kept] == [f"E{i}" for i in range(len(kept))]
+    assert all(row["passage"] == evidence[i]["content"] for i, row in enumerate(kept))
+    assert "dropped" in caplog.text

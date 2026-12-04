@@ -83,6 +83,7 @@ async def run(args: argparse.Namespace, questions: list[str]) -> list[dict]:
                 args.jev_api_key,
                 context_tokens=args.jev_context_tokens,
                 batch_tokens=args.jev_batch_tokens,
+                fit_state=True,
             )
 
             async def one(position: int, question: str) -> None:
@@ -101,6 +102,7 @@ async def run(args: argparse.Namespace, questions: list[str]) -> list[dict]:
                                     args.jev_api_key,
                                     context_tokens=args.jev_context_tokens,
                                     batch_tokens=args.jev_batch_tokens,
+                                    fit_state=True,
                                 ),
                                 question,
                                 journal,

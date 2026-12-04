@@ -818,6 +818,7 @@ class JevClient:
         question_type: str = "noul",
         context_tokens: int = 32000,
         batch_tokens: int = 64000,
+        fit_state: bool = False,
     ):
         self.session, self.endpoint, self.model, self.api_key = (
             session,
@@ -833,6 +834,8 @@ class JevClient:
         self.question_type = question_type
         # Per-request prompt limits of the deployed model (state + questions).
         self.context_tokens, self.batch_tokens = context_tokens, batch_tokens
+        # Opt-in: drop low-priority evidence passages instead of failing when the state is too big.
+        self.fit_state = fit_state
 
     async def request(self, payload: dict) -> dict:
         failures = Counter()
@@ -917,9 +920,7 @@ class JevClient:
             ]
         if any("previous_jev_score" in c for c in evidence):
             state_data["evidence_score_note"] = EVIDENCE_SCORE_NOTE
-        state = compact_json(state_data)
-        state_tokens = len(self.encoding.encode(state, disallowed_special=())) + 1024
-        batches, questions, estimated = [], {}, state_tokens
+        built = []
         for candidate in candidates:
             question = {
                 "type": self.question_type,
@@ -936,6 +937,31 @@ class JevClient:
             if candidate.get("heading"):
                 question["instructions"]["candidate_heading"] = candidate["heading"]
             tokens = len(self.encoding.encode(compact_json(question), disallowed_special=())) + 64
+            built.append((candidate, question, tokens))
+
+        def measure() -> tuple[str, int]:
+            text = compact_json(state_data)
+            return text, len(self.encoding.encode(text, disallowed_special=())) + 1024
+
+        state, state_tokens = measure()
+        if self.fit_state:
+            # Whole passages are dropped from the tail (lowest priority); none is truncated.
+            largest = max((tokens for _, _, tokens in built), default=0)
+            rows = state_data["previously_retrieved_evidence"]
+            kept = len(rows)
+            while rows and state_tokens + largest > self.context_tokens:
+                rows.pop()
+                state, state_tokens = measure()
+            if len(rows) < kept:
+                logging.warning(
+                    "Jev state exceeded the %s-token context budget: dropped %s of %s evidence "
+                    "passages (smaller --chunk-chars or --seed-k avoids this)",
+                    self.context_tokens,
+                    kept - len(rows),
+                    kept,
+                )
+        batches, questions, estimated = [], {}, state_tokens
+        for candidate, question, tokens in built:
             if state_tokens + tokens > self.context_tokens:
                 raise ValueError(
                     f"Jev candidate {candidate['id']} exceeds {self.context_tokens}-token context budget ({state_tokens + tokens}); source text was not truncated"
