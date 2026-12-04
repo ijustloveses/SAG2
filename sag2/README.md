@@ -286,22 +286,84 @@ Plain SAG2 resumes completed questions. Agentic and local modes also reuse succe
 
 ### Index and search your own Markdown directory
 
+For a directory of Markdown documents (any depth of subdirectories) with no questions, gold answers or evaluation. Two steps: build an index, then ask questions. Run the commands from `sag2/scripts`.
+
 ```bash
 cd scripts
-# 1. Index: reads .md/.markdown recursively, copies nothing; the index dir holds only the index and manifest.json
-uv run python docs_index.py --docs-dir /data/docs --index-dir /data/docs-index
+# 1. Index: reads .md/.markdown recursively; copies nothing; the index dir holds only the index and manifest.json
+uv run python docs_index.py --docs-dir /data/docs --index-dir /data/docs-index --chunk-chars 800
 # 2. Search: repeat -q, or use --queries-file (one question per line, or a .json list of strings)
 uv run python docs_search.py --index-dir /data/docs-index -q "question one" -q "question two" --top-k 10 --output results.json
 ```
 
-The title is the file's first level-1 heading, else its file name. Empty files, non-UTF-8 files and hidden directories are skipped with a notice. `--unit document` returns the best passage of each file instead of the top-k passages (default `chunk`). Each result has `path`, `heading`, `content` and `jev_score`. Search needs the Jev settings in `.env` and returns evidence only.
+#### `docs_index.py`
 
-Add `--mode agentic` for Agentic SAG2: an LLM chooses the follow-up searches (up to `--max-tool-calls`, default 3) and the final ranking; results also carry `search_calls` and `relations`. It needs the LLM settings in `.env` (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API`, `LLM_API_KEY`; add `--llm-json-mode off` for chat backends that skip tool calls in JSON mode) and requires `5 <= top-k <= return-k (20) <= candidate-k (100)`. Per-question request logs go to `--work-dir` (default `output/docs_agentic/<time>`).
+| Option | Default | Description |
+| --- | --- | --- |
+| `--docs-dir` | required | Markdown root, scanned recursively for `.md`/`.markdown` (case-insensitive) |
+| `--index-dir` | required | Output directory holding `index.sqlite` and `manifest.json` |
+| `--chunk-chars` | 2200 | Target passage length in characters. 600–1000 is advisable for Chinese; see [Jev context limit](#jev-context-limit-and-fit_state) |
+| `--index-workers` | 4 | Processes used to build the index |
+
+- The title is the file's first level-1 heading, else its file name. A result's `path` is relative to `--docs-dir`.
+- Empty files, non-UTF-8 files and directories starting with `.` (such as `.obsidian` or `.git`) are skipped with a notice and listed under `skipped` in `manifest.json`.
+- The index stores only character ranges and re-reads the source files at query time, so do not move `--docs-dir` afterwards. Search fails with `Source changed since indexing` if a file was edited.
+- There is no incremental update: any added, changed or deleted file triggers a full rebuild. Rerunning with no changes reuses the existing index almost instantly.
+- Rebuild after changing `--chunk-chars` or upgrading this repository's code; `docs_search.py` refuses to run on a mismatched index rather than silently rebuilding.
+
+#### `docs_search.py`
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `--index-dir` | required | Output directory of `docs_index.py` |
+| `-q`, `--query` | | One question; repeatable |
+| `--queries-file` | | Text file with one question per line, or `.json` (list of strings, or objects with a `question` field); can be combined with `-q` |
+| `--top-k` | 10 | Results per question |
+| `--unit` | `chunk` | `chunk` returns the top-k passages; `document` deduplicates by file and keeps the best passage of each |
+| `--output` | | Also save the results as a JSON file; without it no result file is written |
+| `--mode` | `sag2` | `agentic` runs Agentic SAG2, see below |
+| `--concurrency` | 4 | Questions searched at once |
+| `--candidate-k` / `--seed-k` / `--expansion-term-limit` | 100 / 10 / 20 | Same retrieval parameters as the benchmark |
+| `--max-hops` | 2 (agentic: 1) | Expansion rounds, 0–2 |
+| `--timeout` | 300 | Per-request model timeout in seconds |
+| `--env-file` | `.env` | Or set `SAG_ENV_FILE` |
+| `--jev-base-url` / `--jev-model` | `.env` | Override `JEV_BASE_URL` / `JEV_MODEL` |
+| `--jev-context-tokens` / `--jev-batch-tokens` | `.env` | Override `JEV_CONTEXT_TOKENS` / `JEV_BATCH_TOKENS` |
+
+Results are printed to stdout as a JSON array (one item per question: `question`, `results`, `elapsed_ms`); warnings and notices go to stderr, so the output can be piped straight into other tools, e.g. `... | jq '.[0].results[0].path'`. Result fields: `rank`, `path`, `title`, `heading` (the heading chain of the passage), `content` (the passage as an exact character range of the source file, never rewritten), `jev_score`, `bm25_score`, `chunk_id`, `hop`. If a question fails its entry carries `error`, the other questions are unaffected, and the process exits with status 1. Only evidence is returned; no answer is generated. The Jev settings in `.env` are required (`JEV_BASE_URL`, `JEV_MODEL`, `JEV_API_KEY`, and `JEV_CONTEXT_TOKENS` where needed).
+
+#### Agentic mode
+
+Add `--mode agentic` to let an LLM choose the follow-up searches and the final ranking. Results also carry `search_calls` (searches actually run) and `relations` (the confirmed and unresolved relations the model tracked).
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `--max-tool-calls` | 3 | Maximum searches per question |
+| `--return-k` | 20 | Passages returned to the model per search |
+| `--work-dir` | Temporary directory, deleted on exit | When given, keeps the per-question request and conversation logs (`qNNNN/`) for debugging |
+| `--llm-base-url` / `--llm-model` / `--llm-api` | `.env` | Override `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API` (`responses` or `chat`) |
+| `--llm-api-key-env` | `LLM_API_KEY` | Name of the environment variable holding the key |
+| `--llm-json-mode` | `on` | Chat API only; set `off` for backends that skip tool calls in JSON mode |
+| `--reasoning-effort` | `high` | `default`/`none`/`low`/`medium`/`high`/`xhigh`/`max` |
+
+Requires `5 <= top-k <= return-k <= candidate-k`. Each question makes several LLM calls and every call carries the previous round's passages, so it costs more and runs slower than the default mode; lower `--concurrency` for many questions.
 
 ```bash
-uv run python docs_search.py --index-dir /data/docs-index --mode agentic -q "question" --top-k 10
+uv run python docs_search.py --index-dir /data/docs-index --mode agentic -q "question" --top-k 10 --llm-api chat --llm-json-mode off
 ```
- The index records source hashes: after a document changes or this repository's code is upgraded, search refuses to run; rerun `docs_index.py`.
+
+#### Jev context limit and `fit_state`
+
+Each Jev request has two parts: the `state` (the original question plus the full text of the evidence retrieved so far) and the candidate passages being judged. Their sum must stay within the deployed model's prompt limit (`JEV_CONTEXT_TOKENS`; 16384 for the internal deployment, so 15000 is advisable). Benchmark passages are short, so this never arises there. Chinese documents give longer passages: the `seed_k=10` evidence of the first round can exceed 20,000 tokens, and agentic mode accumulates evidence across searches.
+
+By default `JevClient` raises on overflow (`Jev candidate N exceeds ...-token context budget`) and never truncates source text, which keeps benchmark results reproducible. `docs_search.py` enables `fit_state=True` in both modes:
+
+- When the state is too large, whole evidence passages are dropped from the end of the evidence list (lowest priority) until the state plus the largest candidate fits. No passage is ever truncated.
+- A warning is logged whenever passages are dropped: `Jev state exceeded the ... context budget: dropped N of M evidence passages`.
+- A candidate that is too large on its own still raises.
+- Dropping evidence leaves later expansion rounds with less to work from and can hurt retrieval quality. If the warning is frequent, prefer a smaller `--chunk-chars` (requires reindexing) or a smaller `--seed-k`.
+
+In code, enable it with `JevClient(..., fit_state=True)`; `RecordedJev` forwards it through `**options`. The benchmark scripts do not use it.
 
 The current SAG2 entry points return evidence. The original SAG upload, answer-generation and LLM Judge workflows are preserved separately in [sag/](../sag/README.md).
 

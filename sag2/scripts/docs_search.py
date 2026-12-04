@@ -5,7 +5,8 @@
         --top-k 10 --output results.json
 
 Needs the Jev settings from .env (JEV_BASE_URL, JEV_MODEL, JEV_API_KEY, ...).
-Returns evidence only; no answer is generated.
+Returns evidence only; no answer is generated. The JSON result goes to stdout (warnings to
+stderr); a file is written only when --output is given.
 """
 
 import argparse
@@ -14,7 +15,7 @@ import json
 import logging
 import os
 import sys
-from datetime import datetime
+import tempfile
 from pathlib import Path
 
 import aiohttp
@@ -155,20 +156,6 @@ async def run(args: argparse.Namespace, questions: list[str]) -> list[dict]:
     return results
 
 
-def print_results(results: list[dict]) -> None:
-    for item in results:
-        print(f"\n=== {item['question']}")
-        if "error" in item:
-            print(f"  失败: {item['error']}")
-            continue
-        if not item["results"]:
-            print("  （没有匹配结果）")
-        for row in item["results"]:
-            heading = f" / {row['heading']}" if row["heading"] else ""
-            preview = row["content"].replace("\n", " ")[:120]
-            print(f"  {row['rank']:>2}. [{row['jev_score']:.3f}] {row['path']}{heading}\n      {preview}")
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--index-dir", type=Path, required=True)
@@ -197,7 +184,7 @@ def main() -> None:
     parser.add_argument(
         "--work-dir",
         type=Path,
-        help="Agentic: where per-question request logs go (default output/docs_agentic/<time>)",
+        help="Agentic: keep per-question request logs here (default: temporary, deleted on exit)",
     )
     parser.add_argument("--llm-base-url", help="Agentic: OpenAI-compatible base URL, including /v1")
     parser.add_argument("--llm-model")
@@ -261,18 +248,26 @@ def main() -> None:
             raise SystemExit("LLM_JSON_MODE must be on or off")
         if not args.llm_api_key:
             raise SystemExit(f"请设置 {args.llm_api_key_env}（或 OPENAI_API_KEY）")
+        scratch = None
         if args.work_dir is None:
-            args.work_dir = ROOT / "output" / "docs_agentic" / datetime.now().strftime("%Y%m%d_%H%M%S")
+            # The request journal needs a directory; without --work-dir nothing is kept.
+            scratch = tempfile.TemporaryDirectory(prefix="docs_agentic_", ignore_cleanup_errors=True)
+            args.work_dir = Path(scratch.name)
     questions = read_questions(args)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
-    results = asyncio.run(run(args, questions))
-    print_results(results)
+    try:
+        results = asyncio.run(run(args, questions))
+    finally:
+        if args.mode == "agentic" and scratch is not None:
+            scratch.cleanup()
+    # stdout carries only the JSON result; warnings and notices go to stderr.
+    text = json.dumps(results, ensure_ascii=False, indent=2) + "\n"
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stdout.write(text)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(
-            json.dumps(results, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
-        print(f"\n完整结果已写入 {args.output}")
+        args.output.write_text(text, encoding="utf-8")
+        print(f"结果已写入 {args.output}", file=sys.stderr)
     if any("error" in item for item in results):
         sys.exit(1)
 

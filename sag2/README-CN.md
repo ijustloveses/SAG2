@@ -286,22 +286,84 @@ uv run python scripts/run_sag2_benchmark.py \
 
 ### 索引并检索自己的Markdown目录
 
+适用于只有一个存放Markdown文档的目录（可多层子目录），没有题目和标准答案、不需要评估的场景。分两步：先建索引，再提问检索。命令在 `sag2/scripts` 目录执行。
+
 ```bash
 cd scripts
-# 1. 建索引：递归读取 .md/.markdown，不复制原文，索引目录只存索引和manifest.json
-uv run python docs_index.py --docs-dir /data/docs --index-dir /data/docs-index
+# 1. 建索引：递归读取 .md/.markdown；不复制原文，索引目录只存索引和 manifest.json
+uv run python docs_index.py --docs-dir /data/docs --index-dir /data/docs-index --chunk-chars 800
 # 2. 检索：-q 可重复，或用 --queries-file（每行一题，或 .json 字符串列表）
 uv run python docs_search.py --index-dir /data/docs-index -q "问题一" -q "问题二" --top-k 10 --output results.json
 ```
 
-标题取文件的第一个一级标题，没有则用文件名；空文件、非UTF-8文件和隐藏目录会被跳过并提示。`--unit document` 按文件去重，每个文件只返回最相关的片段，默认 `chunk` 直接返回top-k片段。结果含 `path`、`heading`、`content`、`jev_score`。检索需要 `.env` 中的 JEV 配置，只返回证据。
+#### `docs_index.py`
 
-加 `--mode agentic` 使用 Agentic SAG2：由大模型决定后续检索（最多 `--max-tool-calls` 次，默认3）并给出最终排序，结果里额外带 `search_calls` 和 `relations`。需要 `.env` 中的 LLM 配置（`LLM_BASE_URL`、`LLM_MODEL`、`LLM_API`、`LLM_API_KEY`，Chat 接口且后端在 JSON 模式下不调用工具时加 `--llm-json-mode off`），要求 `5 <= top-k <= return-k(20) <= candidate-k(100)`。每题的请求记录在 `--work-dir`（默认 `output/docs_agentic/<时间>`）。
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `--docs-dir` | 必填 | Markdown 根目录，递归扫描 `.md`/`.markdown`（不区分大小写） |
+| `--index-dir` | 必填 | 索引输出目录，生成 `index.sqlite` 和 `manifest.json` |
+| `--chunk-chars` | 2200 | 片段目标长度（字符）。中文建议 600–1000，见下文 [Jev 上下文限制](#jev-上下文限制与-fit_state) |
+| `--index-workers` | 4 | 并行建索引的进程数 |
+
+- 标题取文件的第一个一级标题，没有则用文件名。检索结果里的 `path` 是相对 `--docs-dir` 的路径。
+- 空文件、非 UTF-8 文件、以 `.` 开头的目录（如 `.obsidian`、`.git`）会被跳过并打印提示，记录在 `manifest.json` 的 `skipped`。
+- 索引只存字符范围，检索时重新读取原文件，所以建完索引后不要移动 `--docs-dir`。文件被修改时检索会报 `Source changed since indexing`。
+- 不支持增量更新：任何文件新增、修改或删除都会整体重建。内容没有变化时重跑几乎不花时间，会直接复用旧索引。
+- 修改 `--chunk-chars` 或升级本仓库代码后需要重建；`docs_search.py` 发现索引与当前代码不符会报错，不会悄悄重建。
+
+#### `docs_search.py`
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `--index-dir` | 必填 | `docs_index.py` 的输出目录 |
+| `-q`, `--query` | | 一个问题，可重复 |
+| `--queries-file` | | 每行一个问题的文本文件，或 `.json`（字符串列表，或带 `question` 字段的对象列表）；可与 `-q` 同时使用 |
+| `--top-k` | 10 | 每题返回条数 |
+| `--unit` | `chunk` | `chunk` 返回 top-k 片段；`document` 按文件去重，每个文件只留最相关的片段 |
+| `--output` | | 把结果同时保存为 JSON 文件；不指定则不保存任何结果文件 |
+| `--mode` | `sag2` | `agentic` 使用 Agentic SAG2，见下文 |
+| `--concurrency` | 4 | 同时检索的问题数 |
+| `--candidate-k` / `--seed-k` / `--expansion-term-limit` | 100 / 10 / 20 | 与基准相同的检索参数 |
+| `--max-hops` | 2（agentic 为 1） | 扩展轮数 0–2 |
+| `--timeout` | 300 | 单次模型请求超时（秒） |
+| `--env-file` | `.env` | 也可用环境变量 `SAG_ENV_FILE` |
+| `--jev-base-url` / `--jev-model` | `.env` | 覆盖 `JEV_BASE_URL` / `JEV_MODEL` |
+| `--jev-context-tokens` / `--jev-batch-tokens` | `.env` | 覆盖 `JEV_CONTEXT_TOKENS` / `JEV_BATCH_TOKENS` |
+
+结果以 JSON 数组直接输出到 stdout（每题一项：`question`、`results`、`elapsed_ms`），警告和提示走 stderr，所以可以直接管道给其他程序，例如 `... | jq '.[0].results[0].path'`。结果字段：`rank`、`path`、`title`、`heading`（片段所在标题链）、`content`（片段原文，从源文件按字符范围截取，不改写）、`jev_score`、`bm25_score`、`chunk_id`、`hop`。某个问题失败时该题结果带 `error`，其他问题不受影响，进程退出码为 1。只返回证据，不生成答案。需要 `.env` 中的 JEV 配置（`JEV_BASE_URL`、`JEV_MODEL`、`JEV_API_KEY`，必要时设置 `JEV_CONTEXT_TOKENS`）。
+
+#### Agentic 模式
+
+加 `--mode agentic`：由大模型决定后续检索，并给出最终排序。结果里额外带 `search_calls`（实际搜索次数）和 `relations`（模型记录的已确认和未解决关系）。
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `--max-tool-calls` | 3 | 每题最多搜索次数 |
+| `--return-k` | 20 | 每次搜索返回给模型的片段数 |
+| `--work-dir` | 临时目录，退出即删 | 指定后保留每题的请求与对话记录（`qNNNN/`），便于排查 |
+| `--llm-base-url` / `--llm-model` / `--llm-api` | `.env` | 覆盖 `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API`（`responses` 或 `chat`） |
+| `--llm-api-key-env` | `LLM_API_KEY` | 保存密钥的环境变量名 |
+| `--llm-json-mode` | `on` | 仅 chat 接口；后端在 JSON 模式下不调用工具时设为 `off` |
+| `--reasoning-effort` | `high` | `default`/`none`/`low`/`medium`/`high`/`xhigh`/`max` |
+
+要求 `5 <= top-k <= return-k <= candidate-k`。每题会多次调用大模型且每次携带上一轮的片段，比普通模式更贵更慢，问题多时请调低 `--concurrency`。
 
 ```bash
-uv run python docs_search.py --index-dir /data/docs-index --mode agentic -q "问题" --top-k 10
+uv run python docs_search.py --index-dir /data/docs-index --mode agentic -q "问题" --top-k 10 --llm-api chat --llm-json-mode off
 ```
-索引记录原文哈希：文档变更或升级本仓库代码后，检索会报错，重新运行 `docs_index.py` 即可。
+
+#### Jev 上下文限制与 `fit_state`
+
+每次 Jev 请求由两部分组成：`state`（原问题和已检索到的证据全文）和待判断的候选片段。两者之和不能超过部署模型的提示上限（`JEV_CONTEXT_TOKENS`，内部部署为 16384，建议设 15000）。基准数据集的段落很短，没有这个问题；中文文档的片段较长，第1轮 `seed_k=10` 个证据就可能有两万多 token，Agentic 模式还会累积多次搜索的证据。
+
+默认的 `JevClient` 在超限时报错（`Jev candidate N exceeds ...-token context budget`，不会截断原文），保证基准结果可复现。`docs_search.py` 在两种模式下都启用 `fit_state=True`：
+
+- state 超限时，从证据列表末尾（优先级最低）起，**整段**丢弃证据，直到 state 加最大候选放得下；任何一段文本都不会被截断。
+- 发生丢弃时打印警告：`Jev state exceeded the ... context budget: dropped N of M evidence passages`。
+- 候选自身超限仍然报错。
+- 丢弃证据会减少后续扩展轮次的依据，影响检索质量。警告频繁出现时，更好的办法是减小 `--chunk-chars`（需重建索引）或 `--seed-k`。
+
+代码里在 `JevClient(..., fit_state=True)` 打开，`RecordedJev` 通过 `**options` 透传。基准脚本不使用该开关。
 
 SAG2当前入口返回证据，不包含原SAG的答案生成和LLM Judge流程。原论文的上传、检索、问答和Judge命令完整保留在 [sag/](../sag/README-CN.md)。
 
