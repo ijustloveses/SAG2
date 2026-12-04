@@ -907,7 +907,9 @@ class JevClient:
                 for c in evidence
             ],
         }
+        protected = set()  # evidence of this search; fit_state drops everything else first
         if context is not None and context["search_history"]:
+            protected = {c["id"] for c in evidence}
             combined = {c["id"]: c for c in [*context["evidence"], *evidence]}
             state_data["current_search_query"] = query
             state_data["retrieval_history"] = context["search_history"]
@@ -945,12 +947,22 @@ class JevClient:
 
         state, state_tokens = measure()
         if self.fit_state:
-            # Whole passages are dropped from the tail (lowest priority); none is truncated.
+            # Whole passages are dropped, lowest priority first; none is truncated. Agentic
+            # searches accumulate earlier calls' passages ahead of this search's own evidence,
+            # so the older ones go first (from the tail of that group); otherwise the tail goes.
             largest = max((tokens for _, _, tokens in built), default=0)
             rows = state_data["previously_retrieved_evidence"]
             kept = len(rows)
             while rows and state_tokens + largest > self.context_tokens:
-                rows.pop()
+                victim = next(
+                    (
+                        i
+                        for i in range(len(rows) - 1, -1, -1)
+                        if rows[i].get("passage_id") not in protected
+                    ),
+                    len(rows) - 1,
+                )
+                del rows[victim]
                 state, state_tokens = measure()
             if len(rows) < kept:
                 logging.warning(

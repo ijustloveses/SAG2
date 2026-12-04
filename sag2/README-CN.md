@@ -358,7 +358,8 @@ uv run python docs_search.py --index-dir /data/docs-index --mode agentic -q "问
 
 默认的 `JevClient` 在超限时报错（`Jev candidate N exceeds ...-token context budget`，不会截断原文），保证基准结果可复现。`docs_search.py` 在两种模式下都启用 `fit_state=True`：
 
-- state 超限时，从证据列表末尾（优先级最低）起，**整段**丢弃证据，直到 state 加最大候选放得下；任何一段文本都不会被截断。
+- state 超限时，按优先级从低到高**整段**丢弃证据，直到 state 加最大候选放得下；任何一段文本都不会被截断。普通模式从证据列表末尾丢；Agentic 模式下，前几次搜索累积的旧片段先丢，本次搜索自己的证据（种子）最后才动。
+- Agentic 模式的 state 会累积每次搜索返回的片段（每次最多 `--return-k` 个），所以丢弃数量主要由 `--return-k` 和 `--chunk-chars` 决定，而不是 `--seed-k`。
 - 发生丢弃时打印警告：`Jev state exceeded the ... context budget: dropped N of M evidence passages`。
 - 候选自身超限仍然报错。
 - 丢弃证据会减少后续扩展轮次的依据，影响检索质量。警告频繁出现时，更好的办法是减小 `--chunk-chars`（需重建索引）或 `--seed-k`。

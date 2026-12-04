@@ -791,3 +791,36 @@ def test_jev_fit_state_drops_tail_evidence_instead_of_failing(caplog):
     assert [row["title"] for row in kept] == [f"E{i}" for i in range(len(kept))]
     assert all(row["passage"] == evidence[i]["content"] for i, row in enumerate(kept))
     assert "dropped" in caplog.text
+
+
+def test_jev_fit_state_keeps_current_search_evidence_in_agentic_context():
+    class Recorder(sag2.JevClient):
+        def __init__(self):
+            super().__init__(None, "http://localhost/systemone", "m", "k", context_tokens=7000, fit_state=True)
+            self.states = []
+
+        async def request(self, payload):
+            self.states.append(json.loads(payload["state"]))
+            return {
+                "model": "m",
+                "answers": {k: {"type": "noul", "noul": 0.5} for k in payload["questions"]},
+            }
+
+    def passage(i):
+        return {"id": i, "title": f"P{i}", "content": f"证据{i} " * 300}
+
+    older = [passage(i) for i in range(1, 9)]  # returned by earlier searches
+    current = [passage(i) for i in range(101, 104)]  # this search's own evidence
+    context = {
+        "original_question": "q",
+        "search_history": [{"call": 1, "query": "q", "top20_ids": [1]}],
+        "previous_decisions": [],
+        "evidence": older,
+    }
+    client = Recorder()
+    asyncio.run(
+        client.score("q2", [{"id": 7, "title": "T", "content": "候选"}], current, context=context)
+    )
+    kept = {row["passage_id"] for row in client.states[0]["previously_retrieved_evidence"]}
+    assert {101, 102, 103} <= kept
+    assert len(kept & {1, 2, 3, 4, 5, 6, 7, 8}) < 8

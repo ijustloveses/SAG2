@@ -358,7 +358,8 @@ Each Jev request has two parts: the `state` (the original question plus the full
 
 By default `JevClient` raises on overflow (`Jev candidate N exceeds ...-token context budget`) and never truncates source text, which keeps benchmark results reproducible. `docs_search.py` enables `fit_state=True` in both modes:
 
-- When the state is too large, whole evidence passages are dropped from the end of the evidence list (lowest priority) until the state plus the largest candidate fits. No passage is ever truncated.
+- When the state is too large, whole evidence passages are dropped, lowest priority first, until the state plus the largest candidate fits. No passage is ever truncated. The default mode drops from the end of the evidence list; in agentic mode the older passages accumulated from earlier searches go first and this search's own evidence (the seeds) is touched last.
+- The agentic state accumulates the passages returned by every search (up to `--return-k` each), so how much is dropped depends mainly on `--return-k` and `--chunk-chars`, not on `--seed-k`.
 - A warning is logged whenever passages are dropped: `Jev state exceeded the ... context budget: dropped N of M evidence passages`.
 - A candidate that is too large on its own still raises.
 - Dropping evidence leaves later expansion rounds with less to work from and can hurt retrieval quality. If the warning is frequent, prefer a smaller `--chunk-chars` (requires reindexing) or a smaller `--seed-k`.
