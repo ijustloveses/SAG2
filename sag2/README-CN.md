@@ -403,6 +403,12 @@ uv run python scripts/run_sag2_benchmark.py --mode agentic \
 
 支持 `--llm-model`、`--llm-base-url`、`--llm-api responses|chat`、`--llm-api-key-env`、`--reasoning-effort`。服务商须支持对应工具调用格式。完整配置、Token和费用见 [Agentic指南](docs/agentic.md)及[最佳结果](results/agentic/README.md)。
 
+## 运行时间
+
+- 20 篇 markdown 文档（目前只支持 md 和 markdown 扩展名）索引，chunk-chars = 1000，索引秒级完成
+- 普通检索时采用 seed_k = 8，Agentic 检索时采用 seed_k = 6 （但多轮后证据丢弃率还是很高，应该把 chunk-chars 搞得更小才对）
+- 普通检索 3 分钟，Agentic 检索 10 分钟
+
 ## 本地 Rerank
 
 **可选扩展。** 用本机模型替代每轮Jev评分，保留BM25、词项扩展和最终多样性排序。权重和数据准备完成后可以离线运行。
